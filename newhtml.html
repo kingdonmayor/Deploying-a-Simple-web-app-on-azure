@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VideoVerse - Your Creative Hub</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.5/signalr.min.js"></script>
+<style>
+body { font-family: 'Inter', sans-serif; background-color: #0d1117; color: #c9d1d9; }
+.scroll-container::-webkit-scrollbar { display: none; }
+.video-card-image { height: 150px; object-fit: cover; transition: transform 0.2s ease-in-out; }
+.video-card-image:hover { transform: scale(1.02); }
+.modal-overlay { background-color: rgba(0, 0, 0, 0.75); backdrop-filter: blur(8px); }
+</style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex flex-col">
+
+<!-- Header -->
+<header class="bg-gray-800 shadow-lg sticky top-0 z-50">
+<nav class="container mx-auto p-4 flex justify-between items-center">
+<a id="logo-link" class="cursor-pointer text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-600">
+  VideoVerse
+</a>
+<div id="auth-controls">
+<button id="login-btn" class="px-4 py-2 bg-gray-700 rounded-full">Log In</button>
+<button id="signup-btn" class="px-4 py-2 bg-purple-500 rounded-full">Sign Up</button>
+</div>
+<div id="user-info-controls" class="hidden items-center space-x-4">
+<span id="user-greeting"></span>
+<button id="logout-btn" class="px-4 py-2 bg-red-600 rounded-full">Log Out</button>
+</div>
+</nav>
+</header>
+
+<!-- Collapsible Upload Form -->
+<section id="upload-section" class="hidden container mx-auto mt-6">
+<button id="toggle-upload" class="w-full text-left px-4 py-2 bg-gray-800 rounded-t-lg">📤 Upload New Video</button>
+<div id="upload-container" class="hidden p-6 bg-gray-800 rounded-b-lg border border-gray-700">
+<form id="upload-form" class="space-y-4">
+<input id="video-title" placeholder="Title" class="w-full p-2 rounded bg-gray-700" required>
+<input id="video-publisher" placeholder="Publisher" class="w-full p-2 rounded bg-gray-700" required>
+<input id="video-producer" placeholder="Producer" class="w-full p-2 rounded bg-gray-700" required>
+<select id="video-genre" class="w-full p-2 rounded bg-gray-700" required>
+<option value="">Genre</option><option>Action</option><option>Comedy</option><option>Drama</option><option>Tutorial</option>
+</select>
+<select id="video-age-rating" class="w-full p-2 rounded bg-gray-700" required>
+<option value="">Age Rating</option><option>G</option><option>PG</option><option>13+</option><option>18+</option>
+</select>
+<input type="file" id="video-file" class="w-full text-gray-100" required>
+<progress id="upload-progress" value="0" max="100" class="w-full h-3"></progress>
+<button type="submit" class="px-4 py-2 bg-gradient-to-r from-pink-500 to-purple-500 rounded">Upload</button>
+</form>
+</div>
+</section>
+
+<!-- Video Grid -->
+<main class="container mx-auto p-6">
+<div id="video-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4"></div>
+</main>
+
+<!-- Video Modal -->
+<div id="video-modal" class="fixed inset-0 hidden items-center justify-center modal-overlay">
+<div class="bg-gray-800 rounded-lg p-6 w-full max-w-4xl relative">
+<button id="close-modal" class="absolute top-4 right-4 text-gray-400">✖</button>
+<div id="modal-content"></div>
+</div>
+</div>
+
+<!-- Auth Modal -->
+<div id="auth-modal" class="fixed inset-0 hidden items-center justify-center modal-overlay">
+<div class="bg-gray-800 rounded-lg p-6 w-full max-w-md relative">
+<button id="close-auth" class="absolute top-4 right-4 text-gray-400">✖</button>
+<h3 id="auth-title" class="text-xl font-bold mb-4">Log In</h3>
+<form id="auth-form" class="space-y-4">
+<input id="auth-email" type="email" placeholder="Email" class="w-full p-2 rounded bg-gray-700" required>
+<input id="auth-password" type="password" placeholder="Password" class="w-full p-2 rounded bg-gray-700" required>
+<button type="submit" class="w-full px-4 py-2 bg-purple-500 rounded">Submit</button>
+</form>
+</div>
+</div>
+
+<script>
+const baseUrl = "";
+let currentUser = null;
+
+const api = {
+  registerUser: (name,email,password)=>fetch(`${baseUrl}/registerUser`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,email,password})}).then(r=>r.json()),
+  loginUser: (email,password)=>fetch(`${baseUrl}/loginUser`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})}).then(r=>r.json()),
+  getVideos: ()=>fetch(`${baseUrl}/getVideos`).then(r=>r.json()),
+  fetchVideoDetails: id=>fetch(`${baseUrl}/fetchVideoDetails?id=${id}`).then(r=>r.json()),
+  getUploadUrl: fn=>fetch(`${baseUrl}/getUploadUrl?filename=${encodeURIComponent(fn)}`).then(r=>r.json()),
+  saveVideoMetadata: (m,t)=>fetch(`${baseUrl}/saveVideoMetadata`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${t}`},body:JSON.stringify(m)}).then(r=>r.json()),
+  postComment: (id,text,t)=>fetch(`${baseUrl}/postComment`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${t}`},body:JSON.stringify({videoId:id,text})}).then(r=>r.json())
+};
+
+document.getElementById('toggle-upload').onclick=()=>document.getElementById('upload-container').classList.toggle('hidden');
+document.getElementById('login-btn').onclick=()=>showAuth('login');
+document.getElementById('signup-btn').onclick=()=>showAuth('signup');
+document.getElementById('close-auth').onclick=()=>document.getElementById('auth-modal').classList.add('hidden');
+document.getElementById('logout-btn').onclick=()=>{currentUser=null;localStorage.clear();updateUI();};
+
+document.getElementById('auth-form').onsubmit=async e=>{
+  e.preventDefault();
+  const email=document.getElementById('auth-email').value;
+  const password=document.getElementById('auth-password').value;
+  const mode=document.getElementById('auth-title').textContent;
+  const res = mode==='Sign Up'?await api.registerUser(email.split('@')[0],email,password):await api.loginUser(email,password);
+  if(res.token){localStorage.setItem('token',res.token);localStorage.setItem('user',JSON.stringify(res.user));currentUser=res.user;document.getElementById('auth-modal').classList.add('hidden');updateUI();}
+  else alert(res.message||"Auth failed");
+};
+
+document.getElementById('upload-form').onsubmit=async e=>{
+  e.preventDefault();
+  const file=document.getElementById('video-file').files[0];
+  if(!file) return alert("File required");
+  const {uploadUrl}=await api.getUploadUrl(Date.now()+"-"+file.name);
+  const xhr=new XMLHttpRequest();
+  xhr.open("PUT",uploadUrl,true);
+  xhr.setRequestHeader("x-ms-blob-type","BlockBlob");
+  xhr.upload.onprogress=e=>{if(e.lengthComputable){document.getElementById('upload-progress').value=(e.loaded/e.total)*100;}};
+  xhr.onload=async()=>{
+    const meta={title:video-title.value,publisher:video-publisher.value,producer:video-producer.value,genre:video-genre.value,ageRating:video-age-rating.value,blobUrl:uploadUrl.split('?')[0],views:0,comments:[],ratings:[]};
+    await api.saveVideoMetadata(meta,localStorage.getItem('token'));
+    loadVideos();
+  };
+  xhr.send(file);
+};
+
+async function loadVideos(){
+  const grid = document.getElementById('video-grid');
+  grid.innerHTML = `<div class="col-span-full text-center text-gray-400">Loading latest videos...</div>`;
+
+  try {
+    const vids = await api.getVideos();
+
+    if (!vids.length) {
+      grid.innerHTML = `<div class="col-span-full text-center text-gray-400">No videos found.</div>`;
+      return;
+    }
+
+    grid.innerHTML = "";
+    vids.forEach(v => {
+      const card = document.createElement('div');
+      card.className = "bg-gray-800 p-4 rounded hover:shadow-lg transition";
+      const thumbnailUrl = v.thumbnailUrl || `${v.blobUrl}#t=0.5`;
+      card.innerHTML = `
+        <img src="${thumbnailUrl}" alt="${v.title}" class="video-card-image w-full rounded mb-2">
+        <h4 class="font-semibold text-lg truncate">${v.title}</h4>
+        <p class="text-sm text-gray-400">${v.publisher || 'Unknown Publisher'}</p>
+      `;
+      card.onclick = () => showVideo(v.id);
+      grid.appendChild(card);
+    });
+
+  } catch (err) {
+    console.error("Error loading videos:", err);
+    grid.innerHTML = `<div class="col-span-full text-center text-red-500">Failed to load videos.</div>`;
+  }
+}
+
+async function showVideo(id){
+  const v=await api.fetchVideoDetails(id);
+  document.getElementById('video-modal').classList.remove('hidden');
+  document.getElementById('modal-content').innerHTML=`<video src="${v.blobUrl}" controls autoplay class="w-full"></video>`;
+}
+
+document.getElementById('close-modal').onclick=()=>document.getElementById('video-modal').classList.add('hidden');
+
+function showAuth(mode){
+  document.getElementById('auth-title').textContent=mode==='login'?'Log In':'Sign Up';
+  document.getElementById('auth-modal').classList.remove('hidden');
+}
+
+function updateUI(){
+  const token=localStorage.getItem('token');
+  currentUser=JSON.parse(localStorage.getItem('user')||"null");
+  document.getElementById('auth-controls').classList.toggle('hidden',!!token);
+  document.getElementById('user-info-controls').classList.toggle('hidden',!token);
+  document.getElementById('upload-section').classList.toggle('hidden',!token);
+  if(currentUser) document.getElementById('user-greeting').textContent=`Hello, ${currentUser.name}`;
+}
+
+window.onload=()=>{
+  updateUI();
+  loadVideos();
+};
+
+document.getElementById('logo-link').onclick = (e) => {
+  e.preventDefault();
+  loadVideos();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+</script>
+</body>
+</html>
